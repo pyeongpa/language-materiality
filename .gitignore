@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+*.local
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+.DS_Store

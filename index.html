@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0b0b">
+    <meta name="description" content="숨으로 한글 문장을 흩어 보는 언어의 물성 WIND.">
+    <title>언어의 물성 — WIND</title>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="masthead">
+        <span>언어의 물성</span>
+        <button id="exit" type="button" hidden>나가기 <span aria-hidden="true">×</span></button>
+      </header>
+      <section class="experiment" aria-labelledby="title">
+        <div class="intro">
+          <h1 id="title">WIND<span>.</span></h1>
+          <p>흩어지는 언어</p>
+        </div>
+        <div class="stage" id="stage">
+          <canvas id="wind" aria-label="검은 화면에서 한글 문장이 떠다니는 장면"></canvas>
+          <div class="input-meter" aria-hidden="true"><span id="level"></span></div>
+        </div>
+        <div class="controls">
+          <div>
+            <p id="status" role="status">마이크를 켜고 가볍게 숨을 불어 보세요.</p>
+            <p class="hint">화면을 길게 눌러도 바람을 만들 수 있어요.</p>
+          </div>
+          <button id="start" class="primary" type="button">시작하기</button>
+          <button id="hold" class="primary hold" type="button" hidden>길게 눌러 바람</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
