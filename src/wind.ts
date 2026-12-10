@@ -36,13 +36,18 @@ export class WindScene {
   private nextRibbon = 0;
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+  private readonly observer: ResizeObserver;
+
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) throw new Error('Canvas 2D is unavailable.');
     this.context = context;
-    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(canvas);
     this.resize();
   }
+
+  dispose() { this.observer.disconnect(); }
 
   private measure(ribbon: Ribbon) {
     const remaining = ribbon.letters.length;

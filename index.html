@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#0b0b0b">
-    <meta name="description" content="숨으로 한글 문장을 흩어 보는 언어의 물성 WIND.">
-    <title>언어의 물성 — WIND</title>
+    <meta name="description" content="언어의 물성. 고이고, 타오르고, 흩어지는 세 가지 언어 실험.">
+    <title>언어의 물성</title>
   </head>
   <body>
     <main class="shell">
@@ -13,9 +13,79 @@
         <span>언어의 물성</span>
         <button id="exit" type="button" hidden>나가기 <span aria-hidden="true">×</span></button>
       </header>
+      <section id="gallery" aria-labelledby="gallery-title">
+        <div class="gallery-heading">
+          <h1 id="gallery-title">언어의 물성<span>.</span></h1>
+          <p>몸과 목소리와 숨으로 움직이는 세 가지 작품.</p>
+        </div>
+        <div class="works">
+          <button class="work-card" type="button" data-work="rain">
+            <span class="work-title">RAIN<span>.</span></span>
+            <span class="work-name">고이는 언어</span>
+            <span class="work-action">몸으로 단어를 받기</span>
+          </button>
+          <button class="work-card" type="button" data-work="fire">
+            <span class="work-title">FIRE<span>.</span></span>
+            <span class="work-name">타오르는 언어</span>
+            <span class="work-action">목소리로 불 지피기</span>
+          </button>
+          <button class="work-card" type="button" data-work="wind">
+            <span class="work-title">WIND<span>.</span></span>
+            <span class="work-name">흩어지는 언어</span>
+            <span class="work-action">숨으로 문장을 흩뜨리기</span>
+          </button>
+        </div>
+      </section>
+      <div id="work" hidden></div>
+    </main>
+    <template id="work-rain">
+      <section class="experiment experiment-rain" aria-labelledby="title">
+        <div class="intro"><h1 id="title" tabindex="-1">RAIN<span>.</span></h1><p>고이는 언어</p></div>
+        <div class="stage"><canvas aria-label="몸이나 손가락 받침 위로 떨어지는 한글 단어"></canvas></div>
+        <div class="controls">
+          <div>
+            <p role="status">떨어지는 단어를 몸으로 받아 보세요.</p>
+            <p class="hint">휴대폰을 세워 두고 몸 전체가 보이도록 한 걸음 물러서세요. 인물 인식은 기기에서 처리하고 카메라 영상을 저장하거나 전송하지 않아요.</p>
+          </div>
+          <div class="control-actions">
+            <button class="primary" type="button" data-start>카메라로 시작</button>
+            <button class="secondary" type="button" data-manual>손가락 받침</button>
+          </div>
+        </div>
+      </section>
+    </template>
+    <template id="work-fire">
+      <section class="experiment" aria-labelledby="title">
+        <div class="intro"><h1 id="title" tabindex="-1">FIRE<span>.</span></h1><p>타오르는 언어</p></div>
+        <div class="stage">
+          <canvas aria-label="말한 단어가 아래로 떨어져 음절 불꽃이 되는 장면"></canvas>
+          <div class="input-meter" aria-hidden="true"><span data-meter></span></div>
+        </div>
+        <div class="controls">
+          <div>
+            <p role="status">한국어로 짧게 말해 불을 지펴 보세요.</p>
+            <p class="hint">음성 모드에서는 브라우저가 음성을 자체 인식 서버로 보낼 수 있어요. 직접 입력 모드에는 마이크가 필요 없어요.</p>
+          </div>
+          <div class="control-actions">
+            <button class="primary" type="button" data-start>음성으로 시작</button>
+            <button class="secondary" type="button" data-manual>직접 입력</button>
+          </div>
+        </div>
+        <form class="typed-fire" hidden>
+          <label for="fire-text">불에 넣을 한글</label>
+          <div class="control-actions">
+            <input id="fire-text" aria-describedby="typed-hint" maxlength="28" autocomplete="off" placeholder="예: 바람">
+            <button class="secondary" type="submit">글자 떨어뜨리기</button>
+            <button class="primary hold" type="button" data-hold>길게 눌러 불 지피기</button>
+          </div>
+          <p class="hint" id="typed-hint">입력한 글을 떨어뜨리거나, 길게 눌러 더 큰 불꽃을 만들어 보세요.</p>
+        </form>
+      </section>
+    </template>
+    <template id="work-wind">
       <section class="experiment" aria-labelledby="title">
         <div class="intro">
-          <h1 id="title">WIND<span>.</span></h1>
+          <h1 id="title" tabindex="-1">WIND<span>.</span></h1>
           <p>흩어지는 언어</p>
         </div>
         <div class="stage" id="stage">
@@ -31,7 +101,7 @@
           <button id="hold" class="primary hold" type="button" hidden>길게 눌러 바람</button>
         </div>
       </section>
-    </main>
+    </template>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

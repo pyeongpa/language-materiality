@@ -112,3 +112,61 @@ button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
   .controls { align-items: stretch; flex-direction: column; gap: .8rem; }
   .primary { width: 100%; }
 }
+
+.gallery-heading { padding-block: clamp(2.1rem, 8vw, 6rem) clamp(1.8rem, 4vw, 3.5rem); }
+.gallery-heading h1 { font-size: clamp(2.9rem, 8vw, 6.5rem); letter-spacing: -.08em; }
+.gallery-heading p { color: #b3b1a7; margin: 1rem 0 0; }
+.works { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); }
+.work-card {
+  min-height: clamp(12rem, 30vw, 21rem);
+  padding: clamp(1rem, 3vw, 2rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  border: 0;
+  border-right: 1px solid var(--line);
+  color: inherit;
+  background: #000;
+}
+.work-card:last-child { border-right: 0; }
+.work-card:hover, .work-card:focus-visible { background: #141512; }
+.work-title { font: 400 clamp(2.2rem, 5.8vw, 5.4rem)/1 Georgia, serif; letter-spacing: -.07em; }
+.work-title span { color: var(--accent); }
+.work-name { font-size: 1rem; margin-top: .8rem; }
+.work-action { color: #aaa79d; font-size: .9rem; padding-top: 1.3rem; margin-top: auto; }
+.control-actions { display: flex; gap: .55rem; align-items: stretch; flex-wrap: wrap; }
+.secondary {
+  min-height: 2.85rem;
+  padding: .6rem 1rem;
+  border: 1px solid #55544a;
+  color: inherit;
+  background: transparent;
+}
+.secondary:hover { background: #191a16; }
+.typed-fire { border-top: 1px solid var(--line); padding-top: .9rem; }
+.typed-fire label { display: block; margin-bottom: .55rem; }
+.typed-fire input {
+  min-height: 2.85rem;
+  min-width: 10rem;
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  background: #191a16;
+  border: 1px solid #55544a;
+  padding: .55rem .8rem;
+}
+.typed-fire .hint { color: #aaa79d; font-size: .88rem; }
+@media (max-width: 40rem) {
+  .works { grid-template-columns: 1fr; }
+  .work-card { border-right: 0; border-bottom: 1px solid var(--line); min-height: 9rem; }
+  .work-card:last-child { border-bottom: 0; }
+}
+@media (max-width: 34rem) {
+  .control-actions > button { flex: 1 1 auto; }
+  .control-actions .primary { width: auto; }
+  .experiment-rain .stage { height: clamp(18rem, 59svh, 37rem); }
+}
+@media (orientation: landscape) and (max-height: 35rem) {
+  .stage { height: max(16rem, 60svh); }
+}
