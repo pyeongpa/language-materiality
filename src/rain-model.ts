@@ -3,11 +3,11 @@ const packageUrl = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${versi
 const modelUrl = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
 
 interface SegmentResult {
-  categoryMask?: {
+  confidenceMasks?: {
     width: number;
     height: number;
-    getAsUint8Array(): Uint8Array;
-  };
+    getAsFloat32Array(): Float32Array;
+  }[];
 }
 
 export interface Segmenter {
@@ -36,7 +36,7 @@ export async function createSegmenter(): Promise<Segmenter> {
   return ImageSegmenter.createFromOptions(files, {
     baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' },
     runningMode: 'VIDEO',
-    outputCategoryMask: true,
-    outputConfidenceMasks: false,
+    outputCategoryMask: false,
+    outputConfidenceMasks: true,
   });
 }

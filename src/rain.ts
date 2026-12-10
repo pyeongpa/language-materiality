@@ -2,6 +2,8 @@ import { clamp, hangulFont, random, stopTracks, Surface } from './experience.js'
 import type { Experience } from './experience.js';
 import { createSegmenter } from './rain-model.js';
 import type { Segmenter } from './rain-model.js';
+import { cameraCover, ENTER_CONFIDENCE, extractMask, KEEP_CONFIDENCE, maskSurface, paintCameraSpace, rollingSlope, sweepFoot } from './rain-geometry.js';
+import type { Mask, Point, Support } from './rain-geometry.js';
 
 const vocabulary = [
   ['마음이', 1], ['기억이', 1], ['말이', 1],
@@ -9,11 +11,8 @@ const vocabulary = [
   ['흐른다', 4], ['머문다', 4], ['쌓인다', 4], ['흩어진다', 4],
 ] as const;
 type Part = { text: string; role: number };
-type Letter = { glyph: string; x: number; y: number; vy: number; held: boolean };
+type Letter = { glyph: string; x: number; y: number; vy: number; held: boolean; contact?: Point };
 type Ribbon = { id: number; parts: Part[]; letters: Letter[]; anchor: number; vx: number; flash: number; rearrange: number };
-type Mask = { pixels: Uint8Array; width: number; height: number; person: number };
-type Support = (x: number, from: number, to: number) => number | undefined;
-
 export function joinParts(a: Part[], b: Part[]) {
   const combined = [...a, ...b];
   return new Set(combined.map((p) => p.role)).size === combined.length
@@ -21,40 +20,17 @@ export function joinParts(a: Part[], b: Part[]) {
     : undefined;
 }
 
-export function maskSurface(mask: Mask, width: number, height: number): Support {
-  return (x, from, to) => {
-    if (x < 0 || x >= width || to < 0 || from > height) return;
-    const column = Math.min(mask.width - 1, Math.floor(x * mask.width / width));
-    const scale = height / mask.height;
-    const first = Math.max(0, Math.floor(from / scale));
-    const last = Math.min(mask.height - 1, Math.floor(to / scale));
-    for (let row = first; row <= last; row++) {
-      if (mask.pixels[row * mask.width + column] !== mask.person) continue;
-      // Find the top of this continuous silhouette section if it moved into the letter.
-      while (row > 0 && mask.pixels[(row - 1) * mask.width + column] === mask.person) row--;
-      return row * scale;
-    }
-  };
-}
-
 const empty: Support = () => undefined;
-
-function frameVideo(context: CanvasRenderingContext2D, video: HTMLVideoElement, width: number, height: number) {
-  const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
-  const w = video.videoWidth * scale;
-  const h = video.videoHeight * scale;
-  context.save();
-  context.translate(width, 0);
-  context.scale(-1, 1);
-  context.drawImage(video, (width - w) / 2, (height - h) / 2, w, h);
-  context.restore();
-}
 
 export function mountRain(root: HTMLElement): Experience {
   const start = root.querySelector<HTMLButtonElement>('[data-start]')!;
   const manual = root.querySelector<HTMLButtonElement>('[data-manual]')!;
   const status = root.querySelector<HTMLElement>('[role=status]')!;
   const canvas = root.querySelector('canvas')!;
+  const diagnostic = root.querySelector<HTMLDetailsElement>('[data-rain-diagnostics]')!;
+  const diagnosticReadout = diagnostic.querySelector('pre')!;
+  const overlay = document.createElement('canvas');
+  const overlayContext = overlay.getContext('2d')!;
   const sampler = document.createElement('canvas');
   const sampleContext = sampler.getContext('2d', { alpha: false })!;
   const video = document.createElement('video');
@@ -62,6 +38,15 @@ export function mountRain(root: HTMLElement): Experience {
   let stream: MediaStream | undefined;
   let model: Segmenter | undefined;
   let mask: Mask | undefined;
+  let maskAt = 0;
+  let maskClock = '';
+  let modelReadyAt = 0;
+  let modelStatus = '대기';
+  let inferenceError = '—';
+  let channelInfo = '—';
+  let cameraDimensions = '—';
+  let overlayMask: Mask | undefined;
+  let layout = {width: 0, height: 0};
   let stamp = 0;
   let nextMask = 0;
   let lastVideoTime = -1;
@@ -84,15 +69,21 @@ export function mountRain(root: HTMLElement): Experience {
     model?.close();
     model = undefined;
     mask = undefined;
+    maskAt = 0;
     lastVideoTime = -1;
     start.disabled = false;
+  }
+
+  function announce(message: string) {
+    if (status.textContent !== message) status.textContent = message;
   }
 
   function touch(message: string) {
     endMedia();
     mode = 'touch';
-    status.textContent = message;
+    announce(message);
     surface.start();
+    report();
   }
 
   async function camera() {
@@ -101,6 +92,10 @@ export function mountRain(root: HTMLElement): Experience {
     mode = 'idle';
     surface.stop();
     surface.clear();
+    modelStatus = '대기';
+    inferenceError = channelInfo = cameraDimensions = '—';
+    maskClock = '';
+    report();
     if (!navigator.mediaDevices?.getUserMedia) {
       touch('카메라를 사용할 수 없어요. 화면을 눌러 받침을 움직여 보세요.');
       return;
@@ -123,16 +118,26 @@ export function mountRain(root: HTMLElement): Experience {
       }
       await video.play();
       if (token !== stamp) return;
+      modelStatus = '불러오는 중';
+      report();
       const loaded = await createSegmenter();
       if (token !== stamp) { loaded.close(); return; }
       model = loaded;
+      modelReadyAt = performance.now();
+      modelStatus = '로드 완료';
       mode = 'camera';
       nextMask = 0;
       start.disabled = false;
-      status.textContent = '휴대폰을 세워 두고 머리와 팔, 몸이 화면 안에 들어오게 해 보세요.';
+      status.textContent = '첫 인물 마스크를 기다리고 있어요.';
       surface.start();
-    } catch {
-      if (token === stamp) touch('카메라 또는 인물 인식을 시작할 수 없어요. 화면을 눌러 받침을 움직여 보세요.');
+    } catch (error) {
+      if (token !== stamp) return;
+      const loading = modelStatus === '불러오는 중';
+      modelStatus = loading ? '로드 실패' : '카메라 시작 실패';
+      inferenceError = error instanceof Error ? error.message : String(error);
+      touch(loading
+        ? '인물 인식 모델을 불러오지 못했어요. 카메라를 다시 시작하거나 손가락 받침을 사용하세요.'
+        : '카메라를 열 수 없어요. 권한을 확인하고 다시 시작하거나 손가락 받침을 사용하세요.');
     }
   }
 
@@ -140,28 +145,85 @@ export function mountRain(root: HTMLElement): Experience {
     if (!model || video.readyState < 2 || now < nextMask || video.currentTime === lastVideoTime) return;
     nextMask = now + (surface.width < 520 ? 110 : 83);
     lastVideoTime = video.currentTime;
-    const scale = 224 / Math.max(surface.width, surface.height);
-    const w = Math.max(32, Math.round(surface.width * scale));
-    const h = Math.max(32, Math.round(surface.height * scale));
+    const scale = Math.min(1, 256 / Math.max(video.videoWidth, video.videoHeight));
+    const w = Math.max(1, Math.round(video.videoWidth * scale));
+    const h = Math.max(1, Math.round(video.videoHeight * scale));
     if (sampler.width !== w || sampler.height !== h) {
       sampler.width = w;
       sampler.height = h;
+      mask = undefined;
     }
-    sampleContext.fillStyle = "#000";
-    sampleContext.fillRect(0, 0, w, h);
-    frameVideo(sampleContext, video, w, h);
-    const person = model.getLabels().findIndex((label) => /person|foreground|human/i.test(label));
+    // Preserve the whole camera image for inference. The display and mask share the crop afterwards.
+    sampleContext.drawImage(video, 0, 0, w, h);
+    const labels = model.getLabels();
     model.segmentForVideo(sampler, now, (result) => {
-      const category = result.categoryMask;
-      if (category) mask = {
-        pixels: new Uint8Array(category.getAsUint8Array()), width: category.width, height: category.height,
-        person: person < 0 ? 1 : person,
-      };
+      const channels = result.confidenceMasks;
+      if (channels?.length !== 2) throw new Error(`인물 신뢰도 채널 2개 예상, 실제 ${channels?.length ?? 0}개`);
+      const named = labels.findIndex((label) => /person|foreground|human/i.test(label));
+      const person = named < 0 ? 1 : named;
+      const output = channels[person];
+      if (!output) throw new Error('인물 신뢰도 채널을 찾지 못했습니다.');
+      mask = extractMask(output.getAsFloat32Array(), output.width, output.height, mask);
+      maskAt = now;
+      maskClock = new Date().toLocaleTimeString('ko-KR');
+      channelInfo = `confidenceMasks[${person}] / ${channels.length} · ${output.width}×${output.height}`;
+      announce(mask.occupied
+        ? '인물 충돌 켜짐 · 손바닥과 팔을 화면 안에서 들어 보세요.'
+        : '인물 마스크가 비어 있어요. 조명을 확인하고 몸과 팔을 화면 안에 넣어 보세요.');
     });
+  }
+
+  function report() {
+    if (!diagnostic.open) return;
+    diagnosticReadout.textContent = [
+      `카메라 ${cameraDimensions} · 체험 영역 ${Math.round(surface.width)}×${Math.round(surface.height)} CSS px`,
+      `모델 ${modelStatus} · 추론 오류 ${inferenceError}`,
+      `출력 ${channelInfo}`,
+      `마스크 갱신 ${maskClock || '—'} · 인물 픽셀 ${mask ? (100 * mask.occupied / mask.pixels.length).toFixed(1) + '%' : '—'}`,
+      `마스크 임계값 진입 ${ENTER_CONFIDENCE} / 유지 ${KEEP_CONFIDENCE} · 접촉 ${ribbons.flatMap(r => r.letters).filter(l => l.contact).length}개`,
+    ].join('\n');
+  }
+
+  function paintMask(ctx: CanvasRenderingContext2D, cover: ReturnType<typeof cameraCover>, active: Mask) {
+    if (overlayMask !== active) {
+      overlay.width = active.width;
+      overlay.height = active.height;
+      const bitmap = overlayContext.createImageData(active.width, active.height);
+      for (let i = 0; i < active.pixels.length; i++) {
+        if (!active.pixels[i]) continue;
+        bitmap.data.set([43, 226, 193, 118], i * 4);
+      }
+      overlayContext.putImageData(bitmap, 0, 0);
+      overlayMask = active;
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    paintCameraSpace(ctx, overlay, cover);
+    ctx.restore();
   }
 
   function size(y: number) {
     return clamp(surface.width * .026, 11, 16) * (1 + .57 * clamp(y / surface.height));
+  }
+
+  const glyphMetrics = new Map<string, {width: number; descent: number}>();
+  function ink(glyph: string, y: number) {
+    const fontSize = Math.round(size(y));
+    const key = `${fontSize}:${glyph}`;
+    let measured = glyphMetrics.get(key);
+    if (!measured) {
+      const ctx = surface.context;
+      ctx.font = hangulFont(fontSize);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      const metrics = ctx.measureText(glyph);
+      measured = {
+        width: metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight || metrics.width || fontSize,
+        descent: Math.max(0, metrics.actualBoundingBoxDescent || 0),
+      };
+      glyphMetrics.set(key, measured);
+    }
+    return measured;
   }
 
   function add() {
@@ -186,11 +248,7 @@ export function mountRain(root: HTMLElement): Experience {
   function move(r: Ribbon, dt: number, support: Support) {
     const held = r.letters.filter((glyph) => glyph.held);
     const anchor = held[Math.floor(held.length / 2)];
-    let slope = 0;
-    if (anchor) {
-      const near = (x: number) => support(x, anchor.y - 20, anchor.y + 25) ?? anchor.y;
-      slope = clamp((near(anchor.x + 11) - near(anchor.x - 11)) / 22, -1, 1);
-    }
+    const slope = anchor ? rollingSlope(support, anchor.x, anchor.y, clamp(size(anchor.y), 9, 21)) : 0;
     r.vx += (slope * 34 - r.vx) * (1 - Math.exp(-3 * dt));
     r.anchor = clamp(r.anchor + r.vx * dt, 8, surface.width - 20);
     let x = r.anchor;
@@ -204,18 +262,17 @@ export function mountRain(root: HTMLElement): Experience {
       const w = widths[i];
       if (l.glyph === ' ') { x += w * .43; continue; }
       const target = x + w / 2;
-      l.x += (target - l.x) * (1 - Math.exp(-dt * (r.rearrange ? 4 : 12)));
+      const nextX = l.x + (target - l.x) * (1 - Math.exp(-dt * (r.rearrange ? 4 : 12)));
       x += w;
+      const metrics = ink(l.glyph, l.y);
       l.vy = Math.min(106, l.vy + dt * 50);
-      const next = l.y + l.vy * dt;
-      const seats = [-.32, 0, .32].map((offset) => support(l.x + w * offset, l.y - (l.held ? 12 : 3), next + 2.5))
-        .filter((seat): seat is number => seat !== undefined && seat >= l.y - 38);
-      const floor = seats.length ? Math.min(...seats) : undefined;
-      l.held = floor !== undefined;
-      if (floor !== undefined) {
-        l.y += clamp(floor - l.y, -140 * dt, 60 * dt);
-        l.vy = 0;
-      } else l.y = next;
+      const bottom = l.y + l.vy * dt;
+      const result = sweepFoot(support, l, {x: nextX, y: bottom}, metrics.width, l.held);
+      l.held = result !== undefined;
+      l.contact = result?.contact;
+      l.x = result?.x ?? nextX;
+      l.y = result?.y ?? bottom;
+      if (result) l.vy = 0;
     }
   }
 
@@ -266,16 +323,52 @@ export function mountRain(root: HTMLElement): Experience {
   function tick(dt: number, now: number) {
     const { context: ctx, width, height } = surface;
     surface.clear();
-    if (mode === 'camera' && video.readyState >= 2) {
-      try { sample(now); }
-      catch { touch('인물 인식을 사용할 수 없어요. 손가락 받침으로 체험할 수 있어요.'); }
-      if (mode === 'camera') {
-        ctx.globalAlpha = .46;
-        frameVideo(ctx, video, width, height);
-        ctx.globalAlpha = 1;
+    if (layout.width !== width || layout.height !== height) {
+      if (layout.width && layout.height) {
+        for (const r of ribbons) {
+          r.anchor *= width / layout.width;
+          for (const l of r.letters) {
+            l.x *= width / layout.width;
+            l.y *= height / layout.height;
+            l.held = false;
+            l.contact = undefined;
+          }
+        }
+        finger = undefined;
+        contacts.clear();
+      }
+      layout = {width, height};
+    }
+    let support: Support = empty;
+    if (mode === 'camera') {
+      try {
+        if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+          const dimensions = `${video.videoWidth}×${video.videoHeight}`;
+          if (cameraDimensions !== dimensions) {
+            cameraDimensions = dimensions;
+            mask = undefined;
+            lastVideoTime = -1;
+            nextMask = 0;
+          }
+          sample(now);
+          const transform = cameraCover(video.videoWidth, video.videoHeight, width, height);
+          ctx.globalAlpha = .58;
+          paintCameraSpace(ctx, video, transform);
+          ctx.globalAlpha = 1;
+          if (mask && now - maskAt < 480) {
+            support = maskSurface(mask, transform);
+            if (diagnostic.open) paintMask(ctx, transform, mask);
+          }
+        }
+        if (support === empty) announce('인물 마스크 갱신을 기다리는 중이에요. 카메라 충돌이 일시정지됐어요.');
+        if (now - (maskAt || modelReadyAt) > 2200) throw new Error('새 인물 마스크가 2.2초 동안 도착하지 않았습니다.');
+      } catch (error) {
+        inferenceError = error instanceof Error ? error.message : String(error);
+        modelStatus = '로드 완료 · 추론 중지';
+        touch('인물 추론이 중단됐어요. 카메라로 다시 시작하거나 손가락 받침을 사용하세요.');
       }
     }
-    const support = mode === 'camera' && mask ? maskSurface(mask, width, height) : shelf();
+    if (mode === 'touch') support = shelf();
     if (mode === 'touch' && finger) {
       const half = clamp(width * .18, 34, 88);
       ctx.strokeStyle = '#d8e3b0';
@@ -297,10 +390,17 @@ export function mountRain(root: HTMLElement): Experience {
     ctx.textBaseline = 'alphabetic';
     for (const r of ribbons) for (const l of r.letters) {
       if (l.glyph === ' ') continue;
-      ctx.font = hangulFont(size(l.y));
+      ctx.font = hangulFont(Math.round(size(l.y)));
       ctx.fillStyle = r.flash > .19 ? '#d1edf2' : l.held ? '#fff' : '#cfced4';
-      ctx.fillText(l.glyph, l.x, l.y);
+      ctx.fillText(l.glyph, l.x, l.y - ink(l.glyph, l.y).descent);
+      if (diagnostic.open && l.contact) {
+        ctx.fillStyle = '#ffcf70';
+        ctx.beginPath();
+        ctx.arc(l.contact.x, l.contact.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+    report();
   }
 
   function moveFinger(event: PointerEvent) {
@@ -320,6 +420,7 @@ export function mountRain(root: HTMLElement): Experience {
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     canvas.addEventListener(name, (event) => { if (finger?.id === event.pointerId) finger = undefined; });
   }
+  diagnostic.addEventListener('toggle', report);
   start.addEventListener('click', () => void camera());
   manual.addEventListener('click', () => touch('손가락을 누른 채 움직여 단어를 받아 보세요.'));
   function pause() {
@@ -328,6 +429,8 @@ export function mountRain(root: HTMLElement): Experience {
     finger = undefined;
     surface.stop();
     surface.clear();
+    modelStatus = '중지';
+    report();
     status.textContent = '중지됐어요. 다시 시작하거나 손가락 받침을 선택할 수 있어요.';
   }
   return {pause, dispose() { pause(); surface.dispose(); }};

@@ -165,8 +165,16 @@ button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 @media (max-width: 34rem) {
   .control-actions > button { flex: 1 1 auto; }
   .control-actions .primary { width: auto; }
-  .experiment-rain .stage { height: clamp(18rem, 59svh, 37rem); }
+
 }
 @media (orientation: landscape) and (max-height: 35rem) {
   .stage { height: max(16rem, 60svh); }
+}
+
+.experiment-rain .stage { height: auto; aspect-ratio: 16 / 9; }
+.rain-diagnostics { border-top: 1px solid var(--line); padding: .7rem 0; color: #aaa79d; font-size: .88rem; }
+.rain-diagnostics summary { cursor: pointer; width: fit-content; }
+.rain-diagnostics pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; font-size: .84rem; }
+@media (orientation: portrait) and (max-width: 48rem) {
+  .experiment-rain .stage { aspect-ratio: 9 / 14; max-height: 68svh; }
 }
