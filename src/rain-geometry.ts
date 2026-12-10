@@ -1,7 +1,7 @@
 export const ENTER_CONFIDENCE = .47;
 export const KEEP_CONFIDENCE = .41;
 
-export type Mask = { pixels: Uint8Array; width: number; height: number; occupied: number };
+export type Mask = { pixels: Uint8Array; width: number; height: number; occupied: number; min: number; max: number };
 export type Support = (x: number, from: number, to: number) => number | undefined;
 export type Point = { x: number; y: number };
 
@@ -27,12 +27,19 @@ export function extractMask(scores: Float32Array, width: number, height: number,
   const prior = previous?.width === width && previous.height === height ? previous.pixels : undefined;
   const pixels = new Uint8Array(scores.length);
   let occupied = 0;
+  let min = Infinity;
+  let max = -Infinity;
   for (let i = 0; i < scores.length; i++) {
-    if (scores[i] < (prior?.[i] ? KEEP_CONFIDENCE : ENTER_CONFIDENCE) || !Number.isFinite(scores[i])) continue;
+    const value = scores[i];
+    if (!Number.isFinite(value)) continue;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+    if (value < (prior?.[i] ? KEEP_CONFIDENCE : ENTER_CONFIDENCE)) continue;
     pixels[i] = 1;
     occupied++;
   }
-  return { pixels, width, height, occupied };
+  if (!Number.isFinite(min)) throw new Error('인물 마스크에 유효한 확률값이 없습니다.');
+  return { pixels, width, height, occupied, min, max };
 }
 
 export function maskSurface(mask: Mask, cover: Cover): Support {

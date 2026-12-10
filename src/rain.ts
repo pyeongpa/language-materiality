@@ -1,6 +1,6 @@
 import { clamp, hangulFont, random, stopTracks, Surface } from './experience.js';
 import type { Experience } from './experience.js';
-import { createSegmenter } from './rain-model.js';
+import { createSegmenter, personConfidenceChannel } from './rain-model.js';
 import type { Segmenter } from './rain-model.js';
 import { cameraCover, ENTER_CONFIDENCE, extractMask, KEEP_CONFIDENCE, maskSurface, paintCameraSpace, rollingSlope, sweepFoot } from './rain-geometry.js';
 import type { Mask, Point, Support } from './rain-geometry.js';
@@ -236,17 +236,19 @@ export function mountRain(root: HTMLElement): Experience {
     sampleContext.drawImage(video, 0, 0, w, h);
     const labels = model.getLabels();
     model.segmentForVideo(sampler, now, (result) => {
-      const channels = result.confidenceMasks;
-      if (channels?.length !== 2) throw new Error(`인물 신뢰도 채널 2개 예상, 실제 ${channels?.length ?? 0}개`);
-      const named = labels.findIndex((label) => /person|foreground|human/i.test(label));
-      const person = named < 0 ? 1 : named;
+      const channels = result.confidenceMasks ?? [];
+      const labelsInfo = labels.length ? labels.map((label, i) => `${i}=${label || '—'}`).join(', ') : '없음';
+      const outputInfo = `confidenceMasks ${channels.length}개 · 라벨 ${labelsInfo}`;
+      channelInfo = outputInfo;
+      const person = personConfidenceChannel(channels.length, labels);
       const output = channels[person];
-      if (!output) throw new Error('인물 신뢰도 채널을 찾지 못했습니다.');
+      channelInfo = `${outputInfo} · 사용 채널 ${person} · 반전 없음`;
       mask = extractMask(output.getAsFloat32Array(), output.width, output.height, mask);
+      channelInfo += ` · ${output.width}×${output.height}`;
       maskAt = now;
       maskClock = new Date().toLocaleTimeString('ko-KR');
       modelStatus = '추론 성공';
-      channelInfo = `confidenceMasks[${person}] / ${channels.length} · ${output.width}×${output.height}`;
+
 
     });
   }
@@ -264,6 +266,7 @@ export function mountRain(root: HTMLElement): Experience {
       `모델 ${modelStatus} · 오류 ${modelError || '—'}`,
       `출력 ${channelInfo}`,
       `마지막 성공 추론 ${maskClock || '—'} · 추론 오류 ${inferenceError || '—'}`,
+      `인물 확률 최솟값 / 최댓값 ${mask ? mask.min.toFixed(3) + ' / ' + mask.max.toFixed(3) : '—'}`,
       `인물 픽셀 ${mask ? (100 * mask.occupied / mask.pixels.length).toFixed(1) + '%' : '—'} · 임계값 진입 ${ENTER_CONFIDENCE} / 유지 ${KEEP_CONFIDENCE}`,
       `접촉 ${ribbons.flatMap(r => r.letters).filter(l => l.contact).length}개`,
     ].join('\n');

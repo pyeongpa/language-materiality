@@ -2,6 +2,19 @@ const version = '0.10.21';
 const packageUrl = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${version}`;
 const modelUrl = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
 
+export function personConfidenceChannel(count: number, labels: readonly string[]) {
+  // The configured Selfie Segmentation model card defines its one output plane
+  // as person confidence in [0, 1]. Label metadata may still list both classes.
+  if (count === 1) return 0;
+  if (count < 1) throw new Error('인물 신뢰도 마스크가 반환되지 않았습니다.');
+
+  const person = labels.slice(0, count).findIndex((label) => /\b(person|human)\b|인물|사람/i.test(label));
+  if (person >= 0) return person;
+  const foreground = labels.slice(0, count).findIndex((label) => /^foreground$/i.test(label.trim()));
+  if (foreground >= 0) return foreground;
+  throw new Error('다중 채널 출력에 인물 또는 전경 라벨이 없습니다.');
+}
+
 interface SegmentResult {
   confidenceMasks?: {
     width: number;
