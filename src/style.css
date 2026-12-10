@@ -172,6 +172,17 @@ button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 }
 
 .experiment-rain .stage { height: auto; aspect-ratio: 16 / 9; }
+.experiment-rain .stage canvas { position: absolute; inset: 0; z-index: 1; }
+.rain-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  pointer-events: none;
+}
 .rain-diagnostics { border-top: 1px solid var(--line); padding: .7rem 0; color: #aaa79d; font-size: .88rem; }
 .rain-diagnostics summary { cursor: pointer; width: fit-content; }
 .rain-diagnostics pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; font-size: .84rem; }

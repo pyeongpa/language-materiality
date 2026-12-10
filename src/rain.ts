@@ -21,9 +21,17 @@ export function joinParts(a: Part[], b: Part[]) {
 }
 
 const empty: Support = () => undefined;
+const BUILD_ID = import.meta.env.VITE_BUILD_ID || `local-${import.meta.env.MODE}`;
+const FRAME_TIMEOUT = 6500;
+const MODEL_TIMEOUT = 18000;
+
+function errorText(error: unknown) {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
 
 export function mountRain(root: HTMLElement): Experience {
   const start = root.querySelector<HTMLButtonElement>('[data-start]')!;
+  const retryModel = root.querySelector<HTMLButtonElement>('[data-rain-retry-model]')!;
   const manual = root.querySelector<HTMLButtonElement>('[data-manual]')!;
   const status = root.querySelector<HTMLElement>('[role=status]')!;
   const canvas = root.querySelector('canvas')!;
@@ -33,8 +41,8 @@ export function mountRain(root: HTMLElement): Experience {
   const overlayContext = overlay.getContext('2d')!;
   const sampler = document.createElement('canvas');
   const sampleContext = sampler.getContext('2d', { alpha: false })!;
-  const video = document.createElement('video');
-  video.muted = video.playsInline = true;
+  const video = root.querySelector<HTMLVideoElement>('video')!;
+  video.muted = video.defaultMuted = video.autoplay = video.playsInline = true;
   let stream: MediaStream | undefined;
   let model: Segmenter | undefined;
   let mask: Mask | undefined;
@@ -42,7 +50,17 @@ export function mountRain(root: HTMLElement): Experience {
   let maskClock = '';
   let modelReadyAt = 0;
   let modelStatus = '대기';
-  let inferenceError = '—';
+  let modelError = '';
+  let inferenceError = '';
+  let cameraError = '';
+  let modelLoad: AbortController | undefined;
+  let modelTimer: ReturnType<typeof setTimeout> | undefined;
+  let playbackAttempt = 0;
+  let frameDeadline = 0;
+  let frameAt = 0;
+  let frameClock = '';
+  let frameTime = -1;
+  let videoLayout = '';
   let channelInfo = '—';
   let cameraDimensions = '—';
   let overlayMask: Mask | undefined;
@@ -58,20 +76,31 @@ export function mountRain(root: HTMLElement): Experience {
   let bag: (typeof vocabulary)[number][] = [];
   let time = 0;
   const contacts = new Map<string, { held: number; seen: number }>();
-  const surface = new Surface(canvas, tick);
+  const surface = new Surface(canvas, tick, true);
+
+  function stopModel() {
+    modelLoad?.abort();
+    modelLoad = undefined;
+    if (modelTimer !== undefined) clearTimeout(modelTimer);
+    modelTimer = undefined;
+    model?.close();
+    model = undefined;
+    mask = undefined;
+  }
 
   function endMedia() {
     stamp++;
+    playbackAttempt++;
     stopTracks(stream);
     stream = undefined;
     video.pause();
     video.srcObject = null;
-    model?.close();
-    model = undefined;
-    mask = undefined;
-    maskAt = 0;
-    lastVideoTime = -1;
+    stopModel();
+    frameAt = frameDeadline = maskAt = 0;
+    frameTime = lastVideoTime = -1;
     start.disabled = false;
+    start.textContent = '카메라로 시작';
+    retryModel.hidden = true;
   }
 
   function announce(message: string) {
@@ -86,6 +115,29 @@ export function mountRain(root: HTMLElement): Experience {
     report();
   }
 
+  function playbackFailure(error: string) {
+    frameDeadline = 0;
+    cameraError = error;
+    start.disabled = false;
+    start.textContent = '영상 재생 다시 시도';
+  }
+
+  function playPreview(token: number) {
+    const attempt = ++playbackAttempt;
+    cameraError = '';
+    frameAt = 0;
+    frameTime = video.readyState >= 2 ? video.currentTime : -1;
+    frameDeadline = performance.now() + FRAME_TIMEOUT;
+    start.textContent = '영상 재생 대기 중';
+    start.disabled = true;
+    announce('카메라의 첫 영상을 기다리고 있어요.');
+    surface.start();
+    // On a user retry this runs in the click handler, before any await.
+    void video.play().catch((error: unknown) => {
+      if (token === stamp && attempt === playbackAttempt && !frameAt) playbackFailure(errorText(error));
+    });
+  }
+
   async function camera() {
     endMedia();
     finger = undefined;
@@ -93,51 +145,78 @@ export function mountRain(root: HTMLElement): Experience {
     surface.stop();
     surface.clear();
     modelStatus = '대기';
-    inferenceError = channelInfo = cameraDimensions = '—';
-    maskClock = '';
-    report();
+    cameraError = modelError = inferenceError = frameClock = maskClock = '';
+    channelInfo = cameraDimensions = '—';
     if (!navigator.mediaDevices?.getUserMedia) {
+      cameraError = 'getUserMedia를 사용할 수 없습니다.';
       touch('카메라를 사용할 수 없어요. 화면을 눌러 받침을 움직여 보세요.');
       return;
     }
     const token = stamp;
     start.disabled = true;
-    status.textContent = '전면 카메라와 인물 인식 모델을 준비하고 있어요.';
+    announce('전면 카메라 권한을 확인하고 있어요.');
+    report();
     try {
       const opened = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 640 }, frameRate: { ideal: 20, max: 30 } },
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 30 } },
         audio: false,
       });
       if (token !== stamp) { stopTracks(opened); return; }
       stream = opened;
-      video.srcObject = stream;
+      video.srcObject = opened;
+      mode = 'camera';
       for (const track of opened.getVideoTracks()) {
         track.addEventListener('ended', () => {
-          if (token === stamp) touch('카메라 연결이 끊겼어요. 화면을 눌러 받침을 움직여 보세요.');
+          if (token !== stamp) return;
+          cameraError = '카메라 트랙이 종료됐습니다.';
+          touch('카메라 연결이 끊겼어요. 다시 시작하거나 손가락 받침을 사용하세요.');
         }, { once: true });
       }
-      await video.play();
-      if (token !== stamp) return;
-      modelStatus = '불러오는 중';
-      report();
-      const loaded = await createSegmenter();
-      if (token !== stamp) { loaded.close(); return; }
-      model = loaded;
-      modelReadyAt = performance.now();
-      modelStatus = '로드 완료';
-      mode = 'camera';
-      nextMask = 0;
-      start.disabled = false;
-      status.textContent = '첫 인물 마스크를 기다리고 있어요.';
-      surface.start();
+      playPreview(token);
     } catch (error) {
       if (token !== stamp) return;
-      const loading = modelStatus === '불러오는 중';
-      modelStatus = loading ? '로드 실패' : '카메라 시작 실패';
-      inferenceError = error instanceof Error ? error.message : String(error);
-      touch(loading
-        ? '인물 인식 모델을 불러오지 못했어요. 카메라를 다시 시작하거나 손가락 받침을 사용하세요.'
-        : '카메라를 열 수 없어요. 권한을 확인하고 다시 시작하거나 손가락 받침을 사용하세요.');
+      cameraError = errorText(error);
+      touch('카메라를 열 수 없어요. 권한을 확인하고 다시 시작하거나 손가락 받침을 사용하세요.');
+    }
+  }
+
+  function modelFailure(stage: string, error: string, inference = false) {
+    stopModel();
+    modelStatus = stage;
+    if (inference) inferenceError = error;
+    else modelError = error;
+    retryModel.hidden = false;
+  }
+
+  async function loadModel() {
+    const attempt = new AbortController();
+    modelLoad = attempt;
+    retryModel.hidden = true;
+    modelError = inferenceError = '';
+    modelTimer = setTimeout(() => {
+      if (modelLoad !== attempt) return;
+      modelFailure('로드 시간 초과', `${modelStatus} 단계가 ${MODEL_TIMEOUT / 1000}초 안에 끝나지 않았습니다.`);
+    }, MODEL_TIMEOUT);
+    try {
+      const loaded = await createSegmenter(attempt.signal, (stage) => {
+        if (modelLoad === attempt) modelStatus = stage;
+      });
+      if (modelLoad !== attempt) { loaded.close(); return; }
+      model = loaded;
+      modelReadyAt = performance.now();
+      maskAt = 0;
+      modelStatus = 'WASM 초기화 완료 · 첫 마스크 대기';
+      lastVideoTime = -1;
+      nextMask = 0;
+    } catch (error) {
+      if (modelLoad !== attempt) return;
+      modelFailure(`${modelStatus} 실패`, errorText(error));
+    } finally {
+      if (modelLoad === attempt) {
+        if (modelTimer !== undefined) clearTimeout(modelTimer);
+        modelTimer = undefined;
+        modelLoad = undefined;
+      }
     }
   }
 
@@ -166,22 +245,29 @@ export function mountRain(root: HTMLElement): Experience {
       mask = extractMask(output.getAsFloat32Array(), output.width, output.height, mask);
       maskAt = now;
       maskClock = new Date().toLocaleTimeString('ko-KR');
+      modelStatus = '추론 성공';
       channelInfo = `confidenceMasks[${person}] / ${channels.length} · ${output.width}×${output.height}`;
-      announce(mask.occupied
-        ? '인물 충돌 켜짐 · 손바닥과 팔을 화면 안에서 들어 보세요.'
-        : '인물 마스크가 비어 있어요. 조명을 확인하고 몸과 팔을 화면 안에 넣어 보세요.');
+
     });
   }
 
   function report() {
     if (!diagnostic.open) return;
-    diagnosticReadout.textContent = [
-      `카메라 ${cameraDimensions} · 체험 영역 ${Math.round(surface.width)}×${Math.round(surface.height)} CSS px`,
-      `모델 ${modelStatus} · 추론 오류 ${inferenceError}`,
+    const track = stream?.getVideoTracks()[0];
+    const trackState = track ? `${track.readyState} · ${track.enabled ? 'enabled' : 'disabled'} · ${track.muted ? 'muted' : 'unmuted'}` : '—';
+    const summary = [
+      `빌드 ${BUILD_ID}`,
+      `트랙 ${trackState} · 재생 ${video.paused ? '정지' : '진행'} · readyState ${video.readyState}`,
+      `카메라 ${cameraDimensions} · currentTime ${video.currentTime.toFixed(3)}s · 마지막 프레임 ${frameClock || '—'}`,
+      `체험 영역 ${Math.round(surface.width)}×${Math.round(surface.height)} CSS px · Canvas ${canvas.width}×${canvas.height} px`,
+      `카메라 오류 ${cameraError || '—'}`,
+      `모델 ${modelStatus} · 오류 ${modelError || '—'}`,
       `출력 ${channelInfo}`,
-      `마스크 갱신 ${maskClock || '—'} · 인물 픽셀 ${mask ? (100 * mask.occupied / mask.pixels.length).toFixed(1) + '%' : '—'}`,
-      `마스크 임계값 진입 ${ENTER_CONFIDENCE} / 유지 ${KEEP_CONFIDENCE} · 접촉 ${ribbons.flatMap(r => r.letters).filter(l => l.contact).length}개`,
+      `마지막 성공 추론 ${maskClock || '—'} · 추론 오류 ${inferenceError || '—'}`,
+      `인물 픽셀 ${mask ? (100 * mask.occupied / mask.pixels.length).toFixed(1) + '%' : '—'} · 임계값 진입 ${ENTER_CONFIDENCE} / 유지 ${KEEP_CONFIDENCE}`,
+      `접촉 ${ribbons.flatMap(r => r.letters).filter(l => l.contact).length}개`,
     ].join('\n');
+    if (diagnosticReadout.textContent !== summary) diagnosticReadout.textContent = summary;
   }
 
   function paintMask(ctx: CanvasRenderingContext2D, cover: ReturnType<typeof cameraCover>, active: Mask) {
@@ -341,31 +427,67 @@ export function mountRain(root: HTMLElement): Experience {
     }
     let support: Support = empty;
     if (mode === 'camera') {
-      try {
-        if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
-          const dimensions = `${video.videoWidth}×${video.videoHeight}`;
-          if (cameraDimensions !== dimensions) {
-            cameraDimensions = dimensions;
-            mask = undefined;
-            lastVideoTime = -1;
-            nextMask = 0;
+      const hasImage = video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
+      if (hasImage) {
+        const dimensions = `${video.videoWidth}×${video.videoHeight}`;
+        if (cameraDimensions !== dimensions) {
+          cameraDimensions = dimensions;
+          mask = undefined;
+          lastVideoTime = -1;
+          nextMask = 0;
+        }
+        const transform = cameraCover(video.videoWidth, video.videoHeight, width, height);
+        const key = `${dimensions}:${width}:${height}`;
+        if (videoLayout !== key) {
+          videoLayout = key;
+          Object.assign(video.style, {
+            left: `${transform.left}px`, top: `${transform.top}px`,
+            width: `${transform.width}px`, height: `${transform.height}px`,
+          });
+        }
+        if (!video.paused && video.currentTime !== frameTime) {
+          frameTime = video.currentTime;
+          frameAt = now;
+          frameClock = new Date().toLocaleTimeString('ko-KR');
+          frameDeadline = 0;
+          cameraError = '';
+          start.disabled = false;
+          start.textContent = '카메라 다시 시작';
+        }
+        if (frameAt && now - frameAt < 2200 && !video.paused) {
+          if (!model && !modelLoad && !modelError && !inferenceError) void loadModel();
+          if (model) {
+            try {
+              sample(now);
+              if (now - (maskAt || modelReadyAt) > 2200) throw new Error('새 인물 마스크가 2.2초 동안 도착하지 않았습니다.');
+            } catch (error) {
+              modelFailure('추론 중지', errorText(error), true);
+            }
           }
-          sample(now);
-          const transform = cameraCover(video.videoWidth, video.videoHeight, width, height);
-          ctx.globalAlpha = .58;
-          paintCameraSpace(ctx, video, transform);
-          ctx.globalAlpha = 1;
           if (mask && now - maskAt < 480) {
             support = maskSurface(mask, transform);
             if (diagnostic.open) paintMask(ctx, transform, mask);
+            announce(mask.occupied
+              ? '카메라 충돌이 켜졌어요. 손바닥과 팔을 화면 안에서 들어 보세요.'
+              : '카메라 영상은 재생 중이지만 인물 마스크가 비어 있어요.');
+          } else if (modelError || inferenceError) {
+            announce('카메라 영상은 재생 중이에요. 인물 인식을 다시 시도하거나 손가락 받침을 사용하세요.');
+          } else {
+            announce('카메라 영상은 재생 중이에요. 인물 마스크를 기다리고 있어요.');
           }
         }
-        if (support === empty) announce('인물 마스크 갱신을 기다리는 중이에요. 카메라 충돌이 일시정지됐어요.');
-        if (now - (maskAt || modelReadyAt) > 2200) throw new Error('새 인물 마스크가 2.2초 동안 도착하지 않았습니다.');
-      } catch (error) {
-        inferenceError = error instanceof Error ? error.message : String(error);
-        modelStatus = '로드 완료 · 추론 중지';
-        touch('인물 추론이 중단됐어요. 카메라로 다시 시작하거나 손가락 받침을 사용하세요.');
+      }
+      if (!cameraError && (frameDeadline && now >= frameDeadline || frameAt && (video.paused || now - frameAt >= 2200))) {
+        playbackFailure(frameAt ? '카메라 프레임 갱신이 멈췄습니다.' : '첫 카메라 프레임이 6.5초 동안 도착하지 않았습니다.');
+      }
+      if (cameraError) announce('카메라 영상을 재생할 수 없어요. 영상 재생을 다시 시도하거나 손가락 받침을 사용하세요.');
+      if (support === empty) {
+        for (const r of ribbons) for (const l of r.letters) {
+          l.held = false;
+          l.contact = undefined;
+        }
+        report();
+        return;
       }
     }
     if (mode === 'touch') support = shelf();
@@ -420,8 +542,18 @@ export function mountRain(root: HTMLElement): Experience {
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     canvas.addEventListener(name, (event) => { if (finger?.id === event.pointerId) finger = undefined; });
   }
+  video.addEventListener('error', () => {
+    if (mode !== 'camera' || !stream || !video.error) return;
+    playbackFailure(`MediaError ${video.error.code}: ${video.error.message || '브라우저 재생 오류'}`);
+  });
   diagnostic.addEventListener('toggle', report);
-  start.addEventListener('click', () => void camera());
+  start.addEventListener('click', () => {
+    if (mode === 'camera' && stream && cameraError) playPreview(stamp);
+    else void camera();
+  });
+  retryModel.addEventListener('click', () => {
+    if (mode === 'camera' && frameAt && !modelLoad) void loadModel();
+  });
   manual.addEventListener('click', () => touch('손가락을 누른 채 움직여 단어를 받아 보세요.'));
   function pause() {
     endMedia();

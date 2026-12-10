@@ -15,8 +15,12 @@ export class Surface {
   private previous = 0;
   private readonly observer: ResizeObserver;
 
-  constructor(readonly canvas: HTMLCanvasElement, private readonly paint: (dt: number, now: number) => void) {
-    const context = canvas.getContext('2d', { alpha: false });
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    private readonly paint: (dt: number, now: number) => void,
+    private readonly alpha = false,
+  ) {
+    const context = canvas.getContext('2d', { alpha });
     if (!context) throw new Error('Canvas is unavailable');
     this.context = context;
     this.observer = new ResizeObserver(() => this.resize());
@@ -60,8 +64,12 @@ export class Surface {
 
   clear() {
     this.context.globalAlpha = 1;
-    this.context.fillStyle = '#000';
-    this.context.fillRect(0, 0, this.width, this.height);
+    if (this.alpha) {
+      this.context.clearRect(0, 0, this.width, this.height);
+    } else {
+      this.context.fillStyle = '#000';
+      this.context.fillRect(0, 0, this.width, this.height);
+    }
   }
 }
 

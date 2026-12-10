@@ -41,7 +41,10 @@
     <template id="work-rain">
       <section class="experiment experiment-rain" aria-labelledby="title">
         <div class="intro"><h1 id="title" tabindex="-1">RAIN<span>.</span></h1><p>고이는 언어</p></div>
-        <div class="stage"><canvas aria-label="몸이나 손가락 받침 위로 떨어지는 한글 단어"></canvas></div>
+        <div class="stage">
+          <video class="rain-video" muted autoplay playsinline aria-hidden="true"></video>
+          <canvas aria-label="몸이나 손가락 받침 위로 떨어지는 한글 단어"></canvas>
+        </div>
         <div class="controls">
           <div>
             <p role="status">떨어지는 단어를 몸으로 받아 보세요.</p>
@@ -49,6 +52,7 @@
           </div>
           <div class="control-actions">
             <button class="primary" type="button" data-start>카메라로 시작</button>
+            <button class="secondary" type="button" data-rain-retry-model hidden>인물 인식 다시 시도</button>
             <button class="secondary" type="button" data-manual>손가락 받침</button>
           </div>
         </div>
