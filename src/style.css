@@ -172,7 +172,15 @@ button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 }
 
 .experiment-rain .stage { height: auto; aspect-ratio: 16 / 9; isolation: isolate; }
-.experiment-rain .stage canvas { position: absolute; inset: 0; z-index: 1; background: transparent; }
+.experiment-rain .stage canvas { position: absolute; inset: 0; z-index: 2; background: transparent; }
+[data-rain-stage][data-view="black"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #000;
+  pointer-events: none;
+}
 .rain-video {
   position: absolute;
   inset: 0;

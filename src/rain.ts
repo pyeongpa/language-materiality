@@ -33,6 +33,8 @@ export function mountRain(root: HTMLElement): Experience {
   const start = root.querySelector<HTMLButtonElement>('[data-start]')!;
   const retryModel = root.querySelector<HTMLButtonElement>('[data-rain-retry-model]')!;
   const previewToggle = root.querySelector<HTMLButtonElement>('[data-preview-toggle]')!;
+  const stage = root.querySelector<HTMLElement>('[data-rain-stage]')!;
+  const blackViewNote = root.querySelector<HTMLElement>('[data-black-view-note]')!;
   const manual = root.querySelector<HTMLButtonElement>('[data-manual]')!;
   const status = root.querySelector<HTMLElement>('[role=status]')!;
   const canvas = root.querySelector('canvas')!;
@@ -61,8 +63,7 @@ export function mountRain(root: HTMLElement): Experience {
   let frameAt = 0;
   let frameClock = '';
   let frameTime = -1;
-  let canvasPreview = false;
-  let previewError = '';
+
   let channelInfo = '—';
   let cameraDimensions = '—';
   let overlayMask: Mask | undefined;
@@ -98,7 +99,7 @@ export function mountRain(root: HTMLElement): Experience {
     video.pause();
     video.srcObject = null;
     previewToggle.hidden = true;
-    previewError = '';
+    setBlackView(false);
     stopModel();
     frameAt = frameDeadline = maskAt = 0;
     frameTime = lastVideoTime = -1;
@@ -266,7 +267,7 @@ export function mountRain(root: HTMLElement): Experience {
       `트랙 ${trackState} · 재생 ${video.paused ? '정지' : '진행'} · readyState ${video.readyState}`,
       `카메라 ${cameraDimensions} · currentTime ${video.currentTime.toFixed(3)}s · 마지막 프레임 ${frameClock || '—'}`,
       `체험 영역 ${Math.round(surface.width)}×${Math.round(surface.height)} CSS px · Canvas ${canvas.width}×${canvas.height} px`,
-      `미리보기 ${canvasPreview ? 'Canvas' : '인라인 영상'} · 표시 오류 ${previewError || '—'}`,
+      `보기 모드 ${stage.dataset.view === 'black' ? '검은 화면' : '카메라 화면'}`,
       `카메라 오류 ${cameraError || '—'}`,
       `모델 ${modelStatus} · 오류 ${modelError || '—'}`,
       `출력 ${channelInfo}`,
@@ -456,14 +457,6 @@ export function mountRain(root: HTMLElement): Experience {
           previewToggle.hidden = false;
         }
         if (frameAt && now - frameAt < 2200 && !video.paused) {
-          if (canvasPreview) {
-            try {
-              paintCameraSpace(ctx, video, transform);
-            } catch (error) {
-              previewError = errorText(error);
-              setCanvasPreview(false);
-            }
-          }
           if (!model && !modelLoad && !modelError && !inferenceError) void loadModel();
           if (model) {
             try {
@@ -551,15 +544,15 @@ export function mountRain(root: HTMLElement): Experience {
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     canvas.addEventListener(name, (event) => { if (finger?.id === event.pointerId) finger = undefined; });
   }
-  function setCanvasPreview(enabled: boolean) {
-    canvasPreview = enabled;
-    previewToggle.textContent = enabled ? '인라인 영상으로 전환' : '영상이 검으면 표시 방식 바꾸기';
-    previewToggle.setAttribute('aria-pressed', String(enabled));
+  function setBlackView(enabled: boolean) {
+    // Cover only the preview. The attached video still supplies frames to the model.
+    stage.dataset.view = enabled ? 'black' : 'camera';
+    previewToggle.textContent = enabled ? '카메라 화면으로 보기' : '검은 화면으로 보기';
+    blackViewNote.hidden = !enabled;
   }
 
   previewToggle.addEventListener('click', () => {
-    previewError = '';
-    setCanvasPreview(!canvasPreview);
+    if (mode === 'camera') setBlackView(stage.dataset.view !== 'black');
   });
   video.addEventListener('error', () => {
     if (mode !== 'camera' || !stream || !video.error) return;

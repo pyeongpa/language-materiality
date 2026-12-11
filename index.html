@@ -41,18 +41,19 @@
     <template id="work-rain">
       <section class="experiment experiment-rain" aria-labelledby="title">
         <div class="intro"><h1 id="title" tabindex="-1">RAIN<span>.</span></h1><p>고이는 언어</p></div>
-        <div class="stage">
+        <div class="stage" data-rain-stage>
           <video class="rain-video" muted autoplay playsinline webkit-playsinline aria-hidden="true"></video>
           <canvas aria-label="몸이나 손가락 받침 위로 떨어지는 한글 단어"></canvas>
         </div>
         <div class="controls">
           <div>
             <p role="status">떨어지는 단어를 몸으로 받아 보세요.</p>
+            <p class="hint" data-black-view-note hidden>영상만 숨겨지며 몸 인식은 유지됩니다.</p>
             <p class="hint">휴대폰을 세워 두고 몸 전체가 보이도록 한 걸음 물러서세요. 인물 인식은 기기에서 처리하고 카메라 영상을 저장하거나 전송하지 않아요.</p>
           </div>
           <div class="control-actions">
             <button class="primary" type="button" data-start>카메라로 시작</button>
-            <button class="secondary" type="button" data-preview-toggle aria-pressed="false" hidden>영상이 검으면 표시 방식 바꾸기</button>
+            <button class="secondary" type="button" data-preview-toggle hidden>검은 화면으로 보기</button>
             <button class="secondary" type="button" data-rain-retry-model hidden>인물 인식 다시 시도</button>
             <button class="secondary" type="button" data-manual>손가락 받침</button>
           </div>
