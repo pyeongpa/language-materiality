@@ -22,9 +22,11 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run build
-        env:
-          VITE_BUILD_ID: ${{ github.sha }}
+      - name: Build and record deployed commit
+        run: |
+          build_id="$(git rev-parse HEAD)"
+          VITE_BUILD_ID="$build_id" npm run build
+          printf '%s\n' "$build_id" > dist/build-id.txt
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

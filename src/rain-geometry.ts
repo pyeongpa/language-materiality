@@ -18,8 +18,11 @@ export function paintCameraSpace(ctx: CanvasRenderingContext2D, image: CanvasIma
   ctx.save();
   ctx.translate(cover.left + cover.width, cover.top);
   ctx.scale(-1, 1);
-  ctx.drawImage(image, 0, 0, cover.width, cover.height);
-  ctx.restore();
+  try {
+    ctx.drawImage(image, 0, 0, cover.width, cover.height);
+  } finally {
+    ctx.restore();
+  }
 }
 
 export function extractMask(scores: Float32Array, width: number, height: number, previous?: Mask): Mask {

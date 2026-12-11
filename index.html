@@ -42,7 +42,7 @@
       <section class="experiment experiment-rain" aria-labelledby="title">
         <div class="intro"><h1 id="title" tabindex="-1">RAIN<span>.</span></h1><p>고이는 언어</p></div>
         <div class="stage">
-          <video class="rain-video" muted autoplay playsinline aria-hidden="true"></video>
+          <video class="rain-video" muted autoplay playsinline webkit-playsinline aria-hidden="true"></video>
           <canvas aria-label="몸이나 손가락 받침 위로 떨어지는 한글 단어"></canvas>
         </div>
         <div class="controls">
@@ -52,6 +52,7 @@
           </div>
           <div class="control-actions">
             <button class="primary" type="button" data-start>카메라로 시작</button>
+            <button class="secondary" type="button" data-preview-toggle aria-pressed="false" hidden>영상이 검으면 표시 방식 바꾸기</button>
             <button class="secondary" type="button" data-rain-retry-model hidden>인물 인식 다시 시도</button>
             <button class="secondary" type="button" data-manual>손가락 받침</button>
           </div>

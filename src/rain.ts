@@ -32,6 +32,7 @@ function errorText(error: unknown) {
 export function mountRain(root: HTMLElement): Experience {
   const start = root.querySelector<HTMLButtonElement>('[data-start]')!;
   const retryModel = root.querySelector<HTMLButtonElement>('[data-rain-retry-model]')!;
+  const previewToggle = root.querySelector<HTMLButtonElement>('[data-preview-toggle]')!;
   const manual = root.querySelector<HTMLButtonElement>('[data-manual]')!;
   const status = root.querySelector<HTMLElement>('[role=status]')!;
   const canvas = root.querySelector('canvas')!;
@@ -60,7 +61,8 @@ export function mountRain(root: HTMLElement): Experience {
   let frameAt = 0;
   let frameClock = '';
   let frameTime = -1;
-  let videoLayout = '';
+  let canvasPreview = false;
+  let previewError = '';
   let channelInfo = '—';
   let cameraDimensions = '—';
   let overlayMask: Mask | undefined;
@@ -95,6 +97,8 @@ export function mountRain(root: HTMLElement): Experience {
     stream = undefined;
     video.pause();
     video.srcObject = null;
+    previewToggle.hidden = true;
+    previewError = '';
     stopModel();
     frameAt = frameDeadline = maskAt = 0;
     frameTime = lastVideoTime = -1;
@@ -262,6 +266,7 @@ export function mountRain(root: HTMLElement): Experience {
       `트랙 ${trackState} · 재생 ${video.paused ? '정지' : '진행'} · readyState ${video.readyState}`,
       `카메라 ${cameraDimensions} · currentTime ${video.currentTime.toFixed(3)}s · 마지막 프레임 ${frameClock || '—'}`,
       `체험 영역 ${Math.round(surface.width)}×${Math.round(surface.height)} CSS px · Canvas ${canvas.width}×${canvas.height} px`,
+      `미리보기 ${canvasPreview ? 'Canvas' : '인라인 영상'} · 표시 오류 ${previewError || '—'}`,
       `카메라 오류 ${cameraError || '—'}`,
       `모델 ${modelStatus} · 오류 ${modelError || '—'}`,
       `출력 ${channelInfo}`,
@@ -440,14 +445,6 @@ export function mountRain(root: HTMLElement): Experience {
           nextMask = 0;
         }
         const transform = cameraCover(video.videoWidth, video.videoHeight, width, height);
-        const key = `${dimensions}:${width}:${height}`;
-        if (videoLayout !== key) {
-          videoLayout = key;
-          Object.assign(video.style, {
-            left: `${transform.left}px`, top: `${transform.top}px`,
-            width: `${transform.width}px`, height: `${transform.height}px`,
-          });
-        }
         if (!video.paused && video.currentTime !== frameTime) {
           frameTime = video.currentTime;
           frameAt = now;
@@ -456,8 +453,17 @@ export function mountRain(root: HTMLElement): Experience {
           cameraError = '';
           start.disabled = false;
           start.textContent = '카메라 다시 시작';
+          previewToggle.hidden = false;
         }
         if (frameAt && now - frameAt < 2200 && !video.paused) {
+          if (canvasPreview) {
+            try {
+              paintCameraSpace(ctx, video, transform);
+            } catch (error) {
+              previewError = errorText(error);
+              setCanvasPreview(false);
+            }
+          }
           if (!model && !modelLoad && !modelError && !inferenceError) void loadModel();
           if (model) {
             try {
@@ -545,6 +551,16 @@ export function mountRain(root: HTMLElement): Experience {
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     canvas.addEventListener(name, (event) => { if (finger?.id === event.pointerId) finger = undefined; });
   }
+  function setCanvasPreview(enabled: boolean) {
+    canvasPreview = enabled;
+    previewToggle.textContent = enabled ? '인라인 영상으로 전환' : '영상이 검으면 표시 방식 바꾸기';
+    previewToggle.setAttribute('aria-pressed', String(enabled));
+  }
+
+  previewToggle.addEventListener('click', () => {
+    previewError = '';
+    setCanvasPreview(!canvasPreview);
+  });
   video.addEventListener('error', () => {
     if (mode !== 'camera' || !stream || !video.error) return;
     playbackFailure(`MediaError ${video.error.code}: ${video.error.message || '브라우저 재생 오류'}`);
